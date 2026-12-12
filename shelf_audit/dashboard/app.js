@@ -1,45 +1,329 @@
-'use strict';
-const $ = id => document.getElementById(id);
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const pretty = value => String(value).replaceAll('_',' ').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
-const zoneName = z => ({drinks:'Drinks shelf',bucket:'Promo bucket',shelf_left:'Left shelf',shelf_right_upper:'Right upper',shelf_right_lower:'Right lower',shelf_left_bottom:'Left bottom',shelf_right_bottom:'Right bottom'}[z] || pretty(z));
-const taskNames = {SHELF_STOCKOUT:'Replenish missing product',LOW_FACINGS:'Top up shelf facings',INVENTORY_MISMATCH_REVIEW:'Check shelf against inventory',MISPLACEMENT:'Return product to its zone',PLANOGRAM_ORDER:'Correct the product order',DISORDER:'Straighten the shelf',UNKNOWN_SKU:'Review unknown product'};
-let data, scenario, simIndex=72, videoIndex=0, photoIndex=0, timer=null, currentView='simulation';
-function metric(label,value,note){return `<div class="metric"><div class="metric-label">${esc(label)}</div><div class="metric-value">${esc(value)}</div><div class="metric-note">${esc(note)}</div></div>`;}
-function stop(){if(timer)clearInterval(timer);timer=null;$('play').textContent='▶ Play';}
-function view(name){stop();currentView=name;for(const node of document.querySelectorAll('.view'))node.hidden=node.id!==name+'-view';for(const node of document.querySelectorAll('.nav')){node.classList.toggle('active',node.dataset.view===name);node.setAttribute('aria-current',node.dataset.view===name?'page':'false');}
- const settings={simulation:['A shelf issue. A clear next action.','Walk through a store scenario and see how evidence becomes a task.','Simulated store','amber'],photo:['See the product. Inspect the match.','Real image inference with accepted matches and explicit unknowns.','Real photo · saved inference','neutral'],video:['Watch the evidence, before the alert.','Browse original camera frames and the saved audit decisions.','Recorded video · saved inference','neutral'],validation:['What the evidence supports.','Measured results, incomplete observations and the next validation gates.','Research validation','amber']}[name];
- const selected=name==='planogram'?['The right product. In the right place.','Inspect product order, offer windows and the reason a task closes.','Controlled shelf examples','amber']:settings;
- $('page-title').textContent=selected[0];$('page-description').textContent=selected[1];$('source-badge').textContent=selected[2];$('source-badge').className='badge '+selected[3];}
-function simScene(row){let svg='<svg viewBox="0 0 1000 640" role="img" aria-label="Simulated drinks shelf and promotional bucket"><rect width="1000" height="640" fill="#e8eee3"/><rect x="0" y="380" width="1000" height="260" fill="#dee4d5"/><rect x="30" y="32" width="650" height="395" rx="10" fill="#f9faf4" stroke="#a7b7a2" stroke-width="4"/><rect x="50" y="335" width="600" height="22" fill="#95a689"/><text x="65" y="78" font-size="22" fill="#546950">DRINKS · MINIMUM 2 COLA FACINGS</text><text x="715" y="306" font-size="19" fill="#546950">PROMO BUCKET</text><rect x="700" y="320" width="280" height="306" rx="25" fill="#d1bf98" stroke="#ac9667" stroke-width="4"/>';
- for(const d of row.observations){const [x1,y1,x2,y2]=d.bbox;const x=x1*1000,y=y1*640,w=(x2-x1)*1000,h=(y2-y1)*640;const color=d.sku==='COLA'?'#bd5146':d.sku==='CHIPS'?'#daac43':d.sku==='JUICE'?'#82a778':'#9da7a0';const tilt=Number(d.angle||0);svg+=`<g transform="rotate(${tilt} ${x+w/2} ${y+h/2})"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="${color}" stroke="#faf9f0" stroke-width="4"/><rect x="${x+8}" y="${y+h*.38}" width="${Math.max(1,w-16)}" height="${h*.25}" rx="3" fill="#faf8eb"/><text x="${x+w/2}" y="${y+h*.54}" text-anchor="middle" font-size="17" font-weight="600" fill="#374f40">${esc(d.sku||'?')}</text></g>`;}
- if(!row.observations.some(d=>d.bbox[0]<.65))svg+='<rect x="93" y="128" width="330" height="208" rx="8" fill="none" stroke="#ba8170" stroke-dasharray="9 8" stroke-width="3"/><text x="258" y="220" text-anchor="middle" font-size="22" fill="#a26d5f">NO VISIBLE COLA</text><text x="258" y="250" text-anchor="middle" font-size="15" fill="#a26d5f">simulated clear observation</text>';
- if(row.view_status==='blocked'||row.view_status==='settling')svg+='<rect x="30" y="92" width="650" height="286" rx="10" fill="#809384" opacity=".85"/><text x="350" y="220" text-anchor="middle" font-size="27" fill="white">VIEW OBSCURED</text><text x="350" y="250" text-anchor="middle" font-size="17" fill="white">Shelf absence cannot be judged</text>';
- return svg+'</svg>';}
-function renderSim(){const row=scenario.snapshots[simIndex];$('timeline').value=simIndex;$('time').textContent=row.timestamp.toFixed(2)+' s';$('sim-scene').innerHTML=simScene(row);const held=['blocked','unknown','settling'].includes(row.view_status);$('view-status').textContent=pretty(row.view_status);$('view-status').className='badge '+(held?'amber':'');
- $('sim-metrics').innerHTML=metric('Open tasks',row.tasks.length,'Simulated store · confirmed issues')+metric('Highest priority',row.tasks.length?row.tasks[0].priority+'/100':'—','Configured severity × zone priority')+metric('Monitoring mode',row.mode,'Scheduled calls so far: '+row.scheduled_calls_so_far)+metric('Audit view',pretty(row.view_status),held?'Existing tasks stay open':row.zone_state_current?'Current trusted simulated audit':'Waiting for next audit');
- $('task-count').textContent=row.tasks.length;$('task-detail').hidden=true;
- $('tasks').innerHTML=row.tasks.length?row.tasks.map((task,i)=>`<article class="task"><div class="task-top"><span class="badge ${task.priority>=50?'amber':'neutral'}">${esc(task.kind==='INVENTORY_MISMATCH_REVIEW'?'Inventory review':'Open task')}</span><span class="priority">P ${task.priority}</span></div><h3>${esc(taskNames[task.kind]||pretty(task.kind))}</h3><p>${esc(zoneName(task.zone))}${task.sku?' · '+esc(task.sku):''} · opened at ${task.timestamp.toFixed(2)} s</p><button data-task="${i}">Review evidence →</button></article>`).join(''):`<div class="empty"><strong>${held?'Audit on hold':'No confirmed open task'}</strong><p>${held?'An invalid view cannot prove the shelf is clear.':'The configured promo bucket is valid stock placement. Alert persistence still applies.'}</p></div>`;
- for(const button of $('tasks').querySelectorAll('[data-task]'))button.addEventListener('click',()=>{const task=row.tasks[Number(button.dataset.task)];$('task-detail').hidden=false;$('task-detail').innerHTML='<strong>'+esc(pretty(task.kind))+'</strong><br>'+esc(task.kind==='INVENTORY_MISMATCH_REVIEW'?'Simulated inventory says 12 on hand. Check the backroom before treating this as phantom inventory.':task.kind==='DISORDER'?'Explicit simulated angle exceeds the configured limit. This demonstrates an orientation rule, not a trained disorder detector.':task.kind==='MISPLACEMENT'?'JUICE is outside the allowed drinks planogram in this simulation.':'A persistent simulated shortage passed the existing temporal confirmation rule.')+'<br>Source: simulated observations; actual decision-core execution.';});
- $('audit-note').textContent=(row.zone_state_current?'Zone counts come from the current trusted simulated audit.':'Zone counts, if available, remain from the last trusted simulated audit; they are not a new clear decision.')+' Last trusted audit: '+(row.last_trusted_audit===null?'none':row.last_trusted_audit.toFixed(2)+' s')+'.';
- $('events').innerHTML=row.events.length?[...row.events].reverse().map(e=>`<div class="event-row"><time>${e.timestamp.toFixed(2)} s</time><span>${esc(taskNames[e.kind]||pretty(e.kind))} · ${esc(zoneName(e.zone))}</span><span class="badge ${e.status==='OPEN'?'amber':''}">${esc(e.status)}</span></div>`).join(''):'<div class="detail">No event emitted yet. Empty or unknown frames do not bypass the persistence rule.</div>';
- $('unknown-jump').hidden=scenario.id!=='guarded';}
-function media(target,image,width,height,predictions,selected=-1,boxes=true,zones=[]){const root=$(target);root.replaceChildren();const img=document.createElement('img');img.src=image;img.alt=target==='photo-scene'?'Original RPC research product photo':'Original MERL recorded camera snapshot';root.appendChild(img);const overlay=document.createElementNS('http://www.w3.org/2000/svg','svg');overlay.setAttribute('viewBox',`0 0 ${width} ${height}`);overlay.setAttribute('aria-hidden','true');let marks='';
- for(const zone of zones){const [x1,y1,x2,y2]=zone.pixel_xyxy;marks+=`<rect x="${x1}" y="${y1}" width="${x2-x1}" height="${y2-y1}" fill="none" stroke="#7185c2" stroke-width="2" stroke-dasharray="6 4"/>`;}
- if(boxes)for(const [i,p] of predictions.entries()){const [x1,y1,x2,y2]=p.bbox;marks+=`<rect x="${x1*width}" y="${y1*height}" width="${(x2-x1)*width}" height="${(y2-y1)*height}" fill="none" class="${i===selected?'selected-box':p.sku?'known-box':'unknown-box'}" stroke-width="${i===selected?7:4}"/><text x="${x1*width+3}" y="${Math.max(17,y1*height-7)}" fill="${i===selected?'#4986df':p.sku?'#119763':'#ba7316'}" font-size="${Math.max(16,width*.012)}" font-weight="600">${i+1}</text>`;}
- overlay.innerHTML=marks;root.appendChild(overlay);}
-function renderPhoto(){const p=data.photo.pipeline,products=p.predictions,accepted=products.filter(r=>r.sku!==null).length;$('photo-metrics').innerHTML=metric('Product boxes',products.length,'After selected duplicate handling')+metric('Accepted SKU matches',accepted,'Research catalog IDs, not truth labels')+metric('Unknown / rejected',products.length-accepted,'Rejection gates stay visible')+metric('Encoder views',p.timing.encoder_view_count,'One view per product crop');media('photo-scene',data.photo.image,p.width,p.height,products,photoIndex,$('photo-boxes').checked);
- $('photo-decisions').innerHTML=products.map((r,i)=>`<button class="decision ${i===photoIndex?'selected':''}" data-product="${i}"><span><strong>${i+1}. ${esc(r.sku||'Unknown product')}</strong><small>${esc(r.reason?pretty(r.reason):'Accepted catalog hypothesis')}</small></span><span class="badge ${r.sku?'':'amber'}">${r.sku?'Match':'Unknown'}</span></button>`).join('');
- for(const button of $('photo-decisions').querySelectorAll('[data-product]'))button.addEventListener('click',()=>{photoIndex=Number(button.dataset.product);renderPhoto();});const r=products[photoIndex];$('photo-detail').innerHTML=r?`<strong>Product ${photoIndex+1} · ${esc(r.sku||'Unknown')}</strong><br>Detector confidence: ${(r.confidence*100).toFixed(1)}%<br>Cosine similarity: ${r.similarity.toFixed(3)} · distinct-SKU margin: ${r.margin.toFixed(3)}<br>Decision: ${esc(r.reason?pretty(r.reason):'Accepted')}<br>Similarity is not a probability. This photo creates no stockout task.`:'No product prediction in this evidence.';}
-function renderVideo(){const v=data.video,row=v.snapshots[videoIndex],h=row.hypotheses,s=v.summary;$('video-timeline').value=videoIndex;$('video-position').textContent=(videoIndex+1)+' / '+v.snapshots.length;$('video-time').textContent='Original frame '+row.completion.sequence+' · '+row.completion.timestamp.toFixed(2)+' s · capture mode '+row.capture.mode;$('video-metrics').innerHTML=metric('Original frames',s.counts.decoded_frames,'54-second recorded replay')+metric('Actual model calls',s.counts.model_calls,'One pending request; '+s.buffer.replaced+' replaced')+metric('Audits held',s.counts.result_held,'No valid clear observation')+metric('Operational tasks',0,'No operational video alert created');
- media('video-scene',row.image,h.width,h.height,h.predictions.map(p=>({...p,sku:null})), -1,true,h.calibration.zones);
- $('video-zones').innerHTML=Object.entries(h.zone_visibility.zones).map(([name,z])=>`<div class="zone-row"><span>${esc(zoneName(name))}</span><span class="badge ${z.visible===false?'red':'amber'}">${z.visible===false?'Blocked':z.visible===true?'Supplied clear':'Unknown'}</span></div>`).join('');
- $('video-reasons').innerHTML='<strong>Why this audit was held</strong><br>'+row.completion.held_reasons.map(r=>esc(pretty(r))).join('<br>')+'<br><br>Snapshot product boxes: '+h.predictions.length+'. Saved inference age: '+(row.completion.age_seconds*1000).toFixed(0)+' ms. No SKU guess is used as a verified MERL store identity.';}
-function renderValidation(){const v=data.validation,t=v.timing,h=v.human_review;$('validation-metrics').innerHTML=metric('Blocked observations found',h.blocked_true_positive+'/'+h.labeled_blocked,'Human review · unchanged person veto')+metric('Post-obstruction recoveries',t.confirmed_post_obstruction,'No measured latency sample')+metric('Incomplete episodes',t.censored_episodes,'One additional episode reblocked')+metric('Automatic clear decisions',h.automatic_clear_predictions,'All '+h.labeled_clear+' clear cases remain unknown');$('episodes').innerHTML=v.episodes.map(e=>`<tr><td>${esc(zoneName(e.zone))}</td><td>${e.first_observed_blocked.toFixed(1)} s</td><td>${e.first_observed_clear===null?'Not observed':e.first_observed_clear.toFixed(1)+' s'}</td><td><span class="badge amber">${e.status==='censored'?'Incomplete':pretty(e.status)}</span></td><td>${e.followup_after_first_clear_seconds===null?'—':e.followup_after_first_clear_seconds.toFixed(1)+' s'}</td></tr>`).join('');}
-async function start(){try{const response=await fetch('data.json');if(!response.ok)throw Error('Evidence request failed');data=await response.json();if(data.schema_version!==1||data.operational_alerts!==false)throw Error('Unsupported research evidence');scenario=data.scenarios[0];$('loading').hidden=true;view('simulation');renderSim();renderPhoto();renderVideo();renderValidation();setupPlanogram();
- for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>view(button.dataset.view));
- $('scenario').addEventListener('change',()=>{stop();scenario=data.scenarios.find(s=>s.id===$('scenario').value);simIndex=72;renderSim();});$('timeline').max=scenario.snapshots.length-1;$('timeline').addEventListener('input',()=>{stop();simIndex=Number($('timeline').value);renderSim();});for(const button of document.querySelectorAll('[data-time]'))button.addEventListener('click',()=>{stop();simIndex=scenario.snapshots.findIndex(r=>r.timestamp>=Number(button.dataset.time));renderSim();});
- $('play').addEventListener('click',()=>{if(timer){stop();return;}if(simIndex===scenario.snapshots.length-1)simIndex=0;$('play').textContent='Ⅱ Pause';timer=setInterval(()=>{simIndex=Math.min(scenario.snapshots.length-1,simIndex+Number($('speed').value));renderSim();if(simIndex===scenario.snapshots.length-1)stop();},250);});
- $('photo-boxes').addEventListener('change',renderPhoto);$('video-timeline').max=data.video.snapshots.length-1;$('video-timeline').addEventListener('input',()=>{videoIndex=Number($('video-timeline').value);renderVideo();});$('video-prev').addEventListener('click',()=>{videoIndex=Math.max(0,videoIndex-1);renderVideo();});$('video-next').addEventListener('click',()=>{videoIndex=Math.min(data.video.snapshots.length-1,videoIndex+1);renderVideo();});document.documentElement.dataset.ready='true';
- }catch(error){$('loading').hidden=true;$('error').hidden=false;$('error').textContent='Dashboard could not load verified evidence: '+error.message;document.documentElement.dataset.ready='error';}}
-start();
+(() => {
+  const $ = id => document.getElementById(id);
+  const video = $('video');
+  const overlay = $('overlay');
+  const draw = overlay.getContext('2d');
+  const feed = $('feed');
+  let objectUrl = null;
+  let running = false;
+  let stableSince = null;
+  let previousGray = null;
+  let checkCount = 0;
+  let lastInferenceAt = -Infinity;
+  let inferenceBusy = false;
+  let lastUnsafe = null;
+  let status = {state:'loading models'};
+  let currentDetections = [];
+
+  function log(message, tone='') {
+    const row = document.createElement('div');
+    row.className = 'event ' + tone;
+    const at = document.createElement('time');
+    at.textContent = new Date().toLocaleTimeString();
+    row.append(at, document.createTextNode(message));
+    feed.prepend(row);
+    while (feed.children.length > 70) feed.lastElementChild.remove();
+  }
+
+  function setBadge(el, text, cls) { el.textContent = text; el.className = 'badge ' + cls; }
+
+  function formatTime(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+  }
+
+  async function refreshStatus() {
+    try {
+      const response = await fetch('/api/status', {cache:'no-store'});
+      status = await response.json();
+      const ready = status.state === 'ready';
+      setBadge($('connection'), ready ? 'LOCAL · GPU READY' : status.state.toUpperCase(), ready ? 'green-badge' : status.state === 'error' ? 'red-badge' : 'amber');
+      $('detector-state').textContent = status.rf_detr || 'loading';
+      $('dino-state').textContent = status.dinov2 || 'loading';
+      $('detector-dot').className = 'dot ' + (ready ? 'green' : 'amber-dot');
+      $('dino-dot').className = 'dot ' + (ready ? 'green' : 'amber-dot');
+      $('inference-count').textContent = status.inference_calls ?? 0;
+      $('dino-crop-count').textContent = status.dino_crops ?? 0;
+      $('gpu-memory').textContent = status.gpu_allocated_mb == null ? '—' : status.gpu_allocated_mb.toFixed(0) + ' MB';
+      $('gpu-name').textContent = status.gpu_name ? status.gpu_name : status.device ? 'Device: ' + status.device : (status.error || 'GPU memory allocated to this process');
+      $('cpu-memory').textContent = (status.cpu_percent == null ? '—' : status.cpu_percent.toFixed(0) + '%') + ' / ' + (status.ram_mb == null ? '—' : status.ram_mb.toFixed(0) + ' MB');
+      if (!ready && status.state === 'error') {
+        $('reason').textContent = 'Model load failed: ' + status.error;
+        log('Local model load failed: ' + status.error, 'error');
+      }
+    } catch (error) {
+      setBadge($('connection'), 'BACKEND OFFLINE', 'red-badge');
+    }
+  }
+
+  function getFrameFeatures() {
+    const width = 160;
+    const height = 90;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d', {willReadFrequently:true});
+    context.drawImage(video, 0, 0, width, height);
+    const pixels = context.getImageData(0, 0, width, height).data;
+    const gray = new Uint8Array(width * height);
+    for (let i = 0, j = 0; i < pixels.length; i += 4, j++) gray[j] = (pixels[i] * 77 + pixels[i+1] * 150 + pixels[i+2] * 29) >> 8;
+    let motion = 0, focus = 0;
+    if (previousGray) {
+      let changed = 0, laplace = 0, samples = 0;
+      for (let y = 1; y < height - 1; y += 2) for (let x = 1; x < width - 1; x += 2) {
+        const i = y * width + x;
+        changed += Math.abs(gray[i] - previousGray[i]) > 20;
+        laplace += Math.abs(4 * gray[i] - gray[i-1] - gray[i+1] - gray[i-width] - gray[i+width]);
+        samples++;
+      }
+      motion = changed / Math.max(samples, 1);
+      focus = laplace / Math.max(samples, 1);
+    }
+    previousGray = gray;
+    return {motion, focus, first: checkCount === 0};
+  }
+
+  function resizedFrame() {
+    const scale = Math.min(1, 960 / video.videoWidth, 960 / video.videoHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.88);
+  }
+
+  function drawBoxes(detections) {
+    currentDetections = detections || [];
+    const rect = video.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    overlay.width = Math.max(1, Math.round(rect.width * dpr));
+    overlay.height = Math.max(1, Math.round(rect.height * dpr));
+    draw.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw.clearRect(0, 0, rect.width, rect.height);
+    if (!video.videoWidth || !video.videoHeight) return;
+    const scale = Math.min(rect.width / video.videoWidth, rect.height / video.videoHeight);
+    const offsetX = (rect.width - video.videoWidth * scale) / 2;
+    const offsetY = (rect.height - video.videoHeight * scale) / 2;
+    for (const detection of currentDetections) {
+      const [x1, y1, x2, y2] = detection.bbox;
+      const x = offsetX + x1 * video.videoWidth * scale;
+      const y = offsetY + y1 * video.videoHeight * scale;
+      const w = (x2 - x1) * video.videoWidth * scale;
+      const h = (y2 - y1) * video.videoHeight * scale;
+      draw.lineWidth = 2;
+      draw.strokeStyle = '#24d28f';
+      draw.strokeRect(x, y, w, h);
+      draw.fillStyle = '#087a55';
+      const label = 'product · ' + Math.round(detection.detector_confidence * 100) + '%';
+      const labelWidth = Math.min(rect.width - 8, draw.measureText(label).width + 12);
+      draw.fillRect(x, Math.max(0, y - 20), labelWidth, 19);
+      draw.fillStyle = '#fff';
+      draw.font = '12px system-ui';
+      draw.fillText(label, x + 5, Math.max(13, y - 6), labelWidth - 8);
+    }
+    $('box-count').textContent = currentDetections.length + ' detections';
+  }
+
+  function renderProducts(result) {
+    const host = $('products');
+    host.replaceChildren();
+    $('product-caption').textContent = 'Latest valid frame at ' + Number(result.video_timestamp).toFixed(1) + 's · ' + result.latency_ms.toFixed(0) + ' ms inference';
+    if (!result.detections.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-row';
+      empty.textContent = 'No product boxes in this sampled frame. This does not mean the shelf is empty.';
+      host.append(empty);
+      return;
+    }
+    result.detections.slice(0, 16).forEach((item, index) => {
+      const row = document.createElement('div');
+      row.className = 'product';
+      const tile = document.createElement('div');
+      tile.className = 'product-id';
+      tile.textContent = String(index + 1).padStart(2, '0');
+      const details = document.createElement('div');
+      const name = document.createElement('b');
+      name.textContent = item.dino_candidate || 'No DINO candidate';
+      const sub = document.createElement('small');
+      sub.textContent = 'Detected product · identity unverified';
+      details.append(name, sub);
+      const score = document.createElement('div');
+      score.className = 'score';
+      score.textContent = Math.round(item.detector_confidence * 100) + '% detector';
+      if (item.dino_similarity != null) {
+        const similarity = document.createElement('small');
+        similarity.textContent = 'cosine ' + item.dino_similarity.toFixed(3);
+        score.append(document.createElement('br'), similarity);
+      }
+      row.append(tile, details, score);
+      host.append(row);
+    });
+    const hidden = Math.max(0, result.detections.length - 16);
+    if (hidden) {
+      const more = document.createElement('div');
+      more.className = 'empty-row';
+      more.textContent = '+ ' + hidden + ' more detections in this frame';
+      host.append(more);
+    }
+  }
+
+  function clearCurrentResult(message) {
+    drawBoxes([]);
+    $('box-count').textContent = 'held';
+    $('product-caption').textContent = 'Current model output is held';
+    $('products').replaceChildren();
+    const empty = document.createElement('div');
+    empty.className = 'empty-row';
+    empty.textContent = message;
+    $('products').append(empty);
+  }
+
+  async function inferFrame(timestamp) {
+    if (inferenceBusy || !status || status.state !== 'ready') return;
+    inferenceBusy = true;
+    lastInferenceAt = timestamp;
+    try {
+      const response = await fetch('/api/predict', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({image:resizedFrame(), timestamp})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Inference failed');
+      if (!running || Math.abs(video.currentTime - timestamp) > 2.0) {
+        log('Discarded a delayed model result because the video moved on.');
+        return;
+      }
+      drawBoxes(result.detections);
+      renderProducts(result);
+      $('state').textContent = 'MODEL OBSERVED';
+      $('state').className = 'badge green-badge';
+      $('reason').textContent = result.detections.length + ' product regions detected. DINOv2 compared each crop with the loaded RPC reference gallery; all IDs remain unverified for RW-RL.';
+      $('alert-text').textContent = 'Observed ' + result.detections.length + ' package regions in the last sample. A stock alert is held because this RPC gallery is not the matching catalog and no verified zone plan is bound.';
+      log('GPU frame inference finished in ' + result.latency_ms.toFixed(0) + ' ms: RF-DETR found ' + result.raw_detector_count + ' raw boxes; DINOv2 compared ' + result.detections.length + ' product crops. No stock alert emitted.');
+    } catch (error) {
+      $('state').textContent = 'MODEL ERROR';
+      $('state').className = 'badge red-badge';
+      $('reason').textContent = error.message;
+      log('GPU/DINO inference failed: ' + error.message, 'error');
+    } finally {
+      inferenceBusy = false;
+    }
+  }
+
+  async function checkLoop() {
+    if (!running || video.paused || video.ended) return;
+    try {
+      const {motion, focus, first} = getFrameFeatures();
+      checkCount++;
+      $('frame-count').textContent = checkCount;
+      const now = video.currentTime;
+      $('video-time').textContent = formatTime(now);
+      const unsafe = !first && (motion > 0.22 || (focus > 0 && focus < 1.3));
+      if (unsafe) {
+        stableSince = null;
+        $('timer').textContent = '0.0';
+        $('timer-bar').style.width = '0%';
+        $('state').textContent = 'UNKNOWN';
+        $('state').className = 'badge amber';
+        $('reason').textContent = 'Motion or blur is high (motion ' + (motion * 100).toFixed(1) + '%). Model observation waits until the six-second stable-frame gate clears.';
+        clearCurrentResult('Unknown view: current product hypotheses are cleared. Previous detections are not carried into this frame.');
+        if (lastUnsafe !== true) log('Frame gate closed. Unknown view; motion ' + (motion * 100).toFixed(1) + '%, focus estimate ' + focus.toFixed(1) + '. Scheduler paused model calls.');
+        lastUnsafe = true;
+      } else {
+        if (stableSince == null) stableSince = now;
+        const elapsed = Math.max(0, now - stableSince);
+        $('timer').textContent = elapsed.toFixed(1);
+        $('timer-bar').style.width = Math.min(100, elapsed / 6 * 100) + '%';
+        if (elapsed < 6) {
+          $('state').textContent = 'SETTLING';
+          $('state').className = 'badge amber';
+          $('reason').textContent = 'Stable-frame estimate ' + (elapsed / 6 * 100).toFixed(0) + '%. Scheduler holds DINO and RF-DETR until six seconds.';
+        } else if (status.state !== 'ready') {
+          $('state').textContent = status.state === 'error' ? 'MODELS UNAVAILABLE' : 'LOADING MODELS';
+          $('state').className = 'badge amber';
+          $('reason').textContent = status.error || 'Loading the local RF-DETR and DINOv2 weights onto the GPU.';
+        } else {
+          if (lastUnsafe !== false) log('Six-second frame gate passed. Scheduler is sampling one frame per second on the GPU.');
+          $('state').textContent = 'GPU REVIEW ACTIVE';
+          $('state').className = 'badge green-badge';
+          $('reason').textContent = 'Stable-frame timer passed. Running RF-DETR detection and DINOv2 retrieval at up to 1 frame per second.';
+          if (now - lastInferenceAt >= 1 && !inferenceBusy) inferFrame(now);
+        }
+        lastUnsafe = false;
+      }
+    } catch (error) {
+      $('state').textContent = 'UNKNOWN';
+      $('state').className = 'badge amber';
+      $('reason').textContent = 'Frame read failed: ' + error.message;
+      stableSince = null;
+      clearCurrentResult('Replay paused: no current product observation.');
+      log('Frame read failed; scheduler holds inference.', 'error');
+    }
+    window.setTimeout(checkLoop, 500);
+  }
+
+  $('file').addEventListener('change', async () => {
+    const file = $('file').files[0];
+    if (!file) return;
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    objectUrl = URL.createObjectURL(file);
+    video.src = objectUrl;
+    $('empty').hidden = true;
+    $('start').disabled = false;
+    $('filename').textContent = file.name + ' · ' + (file.size / 1024 / 1024).toFixed(1) + ' MB';
+    $('state').textContent = 'UPLOADING';
+    $('state').className = 'badge amber';
+    log('Saving selected video to the local dashboard workspace.');
+    try {
+      const response = await fetch('/upload', {method:'POST', headers:{'X-File-Name':file.name}, body:file});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Upload failed');
+      log('Local backend saved ' + result.size.toLocaleString() + ' bytes for video replay.');
+    } catch (error) {
+      log('Local backend upload failed: ' + error.message, 'error');
+    }
+  });
+
+  $('start').addEventListener('click', async () => {
+    if (!video.src) return;
+    running = true;
+    stableSince = null;
+    previousGray = null;
+    checkCount = 0;
+    lastInferenceAt = -Infinity;
+    drawBoxes([]);
+    $('products').innerHTML = '<div class="empty-row">Waiting for six stable seconds before model inference.</div>';
+    $('start').disabled = true;
+    $('pause').disabled = false;
+    log('Video replay started. Fast motion is held; GPU models run after the stable-frame gate.');
+    try { await video.play(); checkLoop(); }
+    catch (error) { running = false; $('reason').textContent = 'Browser could not play this file: ' + error.message; }
+  });
+
+  $('pause').addEventListener('click', () => {
+    if (video.paused) {
+      video.play().then(() => { running = true; stableSince = null; previousGray = null; checkLoop(); }).catch(error => log(error.message, 'error'));
+      $('pause').textContent = 'Pause';
+      log('Replay resumed; stable-frame timer starts over.');
+    } else {
+      video.pause();
+      running = false;
+      stableSince = null;
+      $('pause').textContent = 'Resume';
+      $('state').textContent = 'PAUSED · UNKNOWN';
+      $('state').className = 'badge amber';
+      $('reason').textContent = 'Video is paused. The scheduler is not evaluating frames.';
+      log('Replay paused. No new inference requests will be sent.');
+    }
+  });
+
+  video.addEventListener('timeupdate', () => $('video-time').textContent = formatTime(video.currentTime));
+  video.addEventListener('play', () => { if (running) $('pause').textContent = 'Pause'; });
+  video.addEventListener('pause', () => { if (running && !video.ended) running = false; });
+  video.addEventListener('ended', () => { running = false; clearCurrentResult('Replay ended: the last frame is not a current stock observation.'); $('state').textContent = 'REPLAY ENDED'; $('state').className = 'badge dark'; log('Video ended. No verified SKU stock alert was produced.'); });
+  window.addEventListener('resize', () => drawBoxes(currentDetections));
+  setInterval(refreshStatus, 1000);
+  refreshStatus();
+  log('Connecting to local model server. RF-DETR / DINOv2 status will update when weights finish loading.');
+})();

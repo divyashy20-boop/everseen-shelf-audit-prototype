@@ -21,6 +21,18 @@ Or use the short command:
 
 The demo uses made-up shelf observations. It shows how the existing decision code handles a shortage, an unknown view, and a restock. It is not a real camera test and does not show real stock accuracy. Results are written to `runs/demo`.
 
+## Open the local video dashboard
+
+Start the complete local demo from PowerShell in this folder:
+
+```powershell
+.\run-live-dashboard.ps1
+```
+
+The launcher finds the local GPU environment and model artifacts, then opens `http://127.0.0.1:8765`. Choose a video and press **Start live review**. The browser computes grayscale motion and focus estimates. After six stable seconds, it sends up to one frame per second to the local RF-DETR Nano detector and DINOv2 product retrieval pipeline on CUDA. It draws detector boxes and shows DINO's nearest RPC gallery candidates with an explicit unverified label. CPU use, GPU memory, inference calls, detected boxes, and model timing come from the live process.
+
+Uploaded videos are saved locally under `runs/live-dashboard`. The RW-RL video and RPC gallery do not share a verified catalog binding, so the dashboard holds all SKU and stock alerts. The motion gate cannot reliably detect a stationary hand. A package box or DINO similarity is not proof of identity, visibility, stock level, or a refill. Press Ctrl+C in the server window to stop it. Model weights and the research gallery are local artifacts and are not included in GitHub.
+
 ## Run the fill monitor checks
 
 ```powershell

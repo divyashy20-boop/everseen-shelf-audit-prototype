@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Shelf watch live demo</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header><div class="brand"><span class="brand-icon">S</span><div><b>Shelf watch</b><small>Retail vision demo</small></div></div><div id="connection" class="badge amber">Starting local models</div></header>
+  <main>
+    <div class="toolbar"><label class="button">Choose a video<input id="file" type="file" accept="video/*" hidden></label><button id="start" class="button" disabled>Start live review</button><button id="pause" class="button ghost" disabled>Pause</button><span id="filename" class="muted">Choose a local shelf video to begin.</span></div>
+    <section class="layout">
+      <article class="card video-card"><div class="card-head"><div><h1>Live camera replay</h1><p>Video playback with scheduled model observations</p></div><span class="badge dark" id="video-time">00:00</span></div><div class="video-wrap"><video id="video" controls playsinline></video><canvas id="overlay"></canvas><div id="empty" class="empty">Choose a video from this computer</div></div><div class="legend"><span><i class="dot green"></i>Product detection</span><span><i class="dot amber-dot"></i>Unverified DINO gallery candidate</span></div></article>
+      <article class="card state-card"><div class="card-head"><div><h2>Review state</h2><p>Motion gate, visibility and alert state</p></div><span id="state" class="badge amber">WAITING</span></div><div class="timer-track"><i id="timer-bar"></i></div><div id="reason" class="reason">Upload a video, then start the replay.</div><div class="big-time"><strong id="timer">0.0</strong><span>stable seconds / 6</span></div><div class="divider"></div><div class="alert-box"><div class="alert-mark">!</div><div><b>No verified stock alert</b><p id="alert-text">SKU catalog and camera-bound planogram are not matched to this RW-RL video. DINO candidates stay unverified.</p></div></div><div class="note">Fast motion or blur holds the observation as unknown. This gate cannot reliably detect a stationary hand. Unknown evidence never creates or clears a stock alert.</div></article>
+    </section>
+    <section class="metrics">
+      <div class="metric"><span>Browser frame checks</span><b id="frame-count">0</b><small>grayscale motion + focus estimate</small></div>
+      <div class="metric"><span>GPU model frames</span><b id="inference-count">0</b><small>RF-DETR and DINOv2</small></div>
+      <div class="metric"><span>DINOv2 product crops</span><b id="dino-crop-count">0</b><small>embedded and compared</small></div>
+      <div class="metric"><span>GPU memory in use</span><b id="gpu-memory">—</b><small id="gpu-name">Waiting for CUDA status</small></div>
+      <div class="metric"><span>App CPU / RAM</span><b id="cpu-memory">—</b><small>Local Python model server</small></div>
+    </section>
+    <section class="lower">
+      <article class="card"><div class="card-head"><div><h2>Product observations</h2><p id="product-caption">RF-DETR boxes and DINOv2 nearest-reference suggestions</p></div><span id="box-count" class="badge dark">0 detections</span></div><div id="products" class="products"><div class="empty-row">No model observations yet.</div></div><p class="footnote">A detector confidence is not accuracy. Similarity is not confidence. The loaded RPC gallery does not match RW-RL products, so no RPC ID is presented as a confirmed product identity.</p></article>
+      <article class="card"><div class="card-head"><div><h2>Live activity</h2><p>Events from this local browser and model server</p></div><span class="badge green-badge">LOCAL ONLY</span></div><div id="feed" class="feed"></div><div class="model-list"><div><span id="detector-dot" class="dot amber-dot"></span><b>RF-DETR Nano</b><span id="detector-state">loading</span></div><div><span id="dino-dot" class="dot amber-dot"></span><b>DINOv2 ViT-S/14</b><span id="dino-state">loading</span></div><div><span class="dot blue-dot"></span><b>Frame scheduler</b><span>6s stable gate, max 1 call/s</span></div></div></article>
+    </section>
+    <footer>Local research demo. GPU detection and DINOv2 retrieval are real when model status shows READY. SKU identity and stock alerts are held because catalog, planogram, and visibility are not verified for this video.</footer>
+  </main>
+  <script src="/app.js" defer></script>
+</body>
+</html>
