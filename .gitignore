@@ -18,4 +18,5 @@ data/processed/
 *.mov
 *.mkv
 *.webm
-*.zip`r`ndata/demo.jsonl
+*.zip
+data/demo.jsonl
