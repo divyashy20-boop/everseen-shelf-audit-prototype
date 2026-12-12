@@ -9,7 +9,7 @@ You need Python 3.11 or newer. The small replay and its tests use only Python. N
 Open PowerShell in this folder and run the short command:
 
 ```powershell
-python -m shelf_audit replay --config configs/demo.json --frames data/demo.jsonl --output runs/demo
+python make_demo.py`r`npython -m shelf_audit replay --config configs/demo.json --frames data/demo.jsonl --output runs/demo
 ```
 
 Or use the short command:
