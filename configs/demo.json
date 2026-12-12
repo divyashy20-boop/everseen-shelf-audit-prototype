@@ -1,0 +1,1 @@
+{"store":"demo-store","camera":"cam-01","version":"demo-v1","zones":[{"id":"drinks","bbox":[0.05,0.1,0.65,0.6],"expected":{"COLA":2},"allowed":["COLA"],"priority":2},{"id":"bucket","bbox":[0.7,0.5,0.98,0.98],"kind":"BUCKET","expected":{},"allowed":["CHIPS"],"ordered":false}]}
