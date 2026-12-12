@@ -6,9 +6,10 @@ This project is a research prototype for checking products on a shelf. It can re
 
 You need Python 3.11 or newer. The small replay and its tests use only Python. No model download is needed for this demo.
 
-Open PowerShell in this folder and run:
+Open PowerShell in this folder and run the short command:
 
 ```powershell
+python make_demo.py
 python -m shelf_audit replay --config configs/demo.json --frames data/demo.jsonl --output runs/demo
 ```
 
